@@ -18,6 +18,23 @@ import (
 	"github.com/google/go-github/v93/github"
 )
 
+func TestPublishTitle(t *testing.T) {
+	for _, tc := range []struct {
+		pkg, want string
+	}{
+		{"rust", "Rust"},
+		{"go", "Go"},
+		{"laravel-cli", "Laravel CLI"},
+		{"unknown-package", "unknown-package"},
+	} {
+		t.Run(tc.pkg, func(t *testing.T) {
+			if got := publishTitle(tc.pkg, tc.pkg); got != tc.want {
+				t.Errorf("publishTitle(%q) = %q, want %q", tc.pkg, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestPublishReleaseCreationAndIncompleteSource(t *testing.T) {
 	for _, incomplete := range []bool{false, true} {
 		t.Run(fmt.Sprintf("incomplete=%t", incomplete), func(t *testing.T) {
