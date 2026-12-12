@@ -159,4 +159,8 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: ${{ env.ASSET }}
-      - run: bash scripts/publish.sh php-exts "$MINOR" "$ASSET"
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: tools/flockrel/go.mod
+      - run: go -C tools/flockrel build -o "$RUNNER_TEMP/flockrel" .
+      - run: '"$RUNNER_TEMP/flockrel" publish php-exts "$MINOR" "$ASSET"'

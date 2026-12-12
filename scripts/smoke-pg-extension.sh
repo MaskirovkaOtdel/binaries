@@ -19,15 +19,18 @@ fail() { echo "✗ $*" | tee -a "$summary"; failed=1; }
 lib="$("$PG/bin/pg_config" --pkglibdir)" share="$("$PG/bin/pg_config" --sharedir)"
 deps=()
 unpack() { # <archive> <name>
-  mkdir -p "$tmp/$2" && tar -C "$tmp/$2" -xzf "$1"
+  if ! mkdir -p "$tmp/$2" || ! tar -C "$tmp/$2" -xzf "$1"; then
+    echo "failed to unpack archive: $1" >&2
+    return 1
+  fi
   for f in "$tmp/$2"/lib/*; do [[ -e "$f" ]] && ln -sf "$f" "$lib/"; done
   for f in "$tmp/$2"/extension/*; do ln -sf "$f" "$share/extension/"; done
   [[ -d "$tmp/$2/deps" ]] && deps+=("$tmp/$2/deps")
   return 0
 }
-unpack "$ARCHIVE" "$EXT"
+unpack "$ARCHIVE" "$EXT" || exit 1
 i=0
-for required in "$@"; do unpack "$required" "required$i"; i=$((i + 1)); done
+for required in "$@"; do unpack "$required" "required$i" || exit 1; i=$((i + 1)); done
 echo "### $EXT: $(basename "$ARCHIVE") on PostgreSQL $("$PG/bin/pg_config" --version)" | tee -a "$summary"
 if [[ "$(uname -s)" != Darwin && ${#deps[@]} -gt 0 ]]; then
   export LD_LIBRARY_PATH="$(IFS=:; echo "${deps[*]}")"

@@ -1,0 +1,84 @@
+name: Release PostgreSQL chain
+
+on:
+  workflow_call:
+    inputs:
+      server:
+        type: string
+        default: ""
+      extensions:
+        type: string
+        default: "[]"
+      postgis:
+        type: string
+        default: ""
+      pgrouting:
+        type: string
+        default: "[]"
+
+permissions:
+  contents: write
+
+jobs:
+  server:
+    if: inputs.server != ''
+    permissions:
+      contents: write
+    uses: ./.github/workflows/build-service.yml
+    with:
+      package: ${{ fromJSON(inputs.server)['package'] }}
+      version: ${{ fromJSON(inputs.server)['version'] }}
+      platform: ${{ fromJSON(inputs.server)['platform'] }}
+      publish: true
+
+  extensions:
+    needs: server
+    if: always() && !cancelled() && inputs.extensions != '[]' && ((inputs.server == '' && needs.server.result == 'skipped') || (inputs.server != '' && needs.server.result == 'success'))
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.extensions) }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/build-pg-extension.yml
+    with:
+      package: ${{ matrix.package }}
+      version: ${{ matrix.version }}
+      platform: ${{ matrix.platform }}
+      publish: true
+      server_version: ${{ inputs.server != '' && fromJSON(inputs.server)['version'] || '' }}
+      server_build: ${{ inputs.server != '' && format('{0}', fromJSON(inputs.server)['build']) || '' }}
+
+  postgis:
+    needs: server
+    if: always() && !cancelled() && inputs.postgis != '' && ((inputs.server == '' && needs.server.result == 'skipped') || (inputs.server != '' && needs.server.result == 'success'))
+    permissions:
+      contents: write
+    uses: ./.github/workflows/build-pg-extension.yml
+    with:
+      package: ${{ fromJSON(inputs.postgis)['package'] }}
+      version: ${{ fromJSON(inputs.postgis)['version'] }}
+      platform: ${{ fromJSON(inputs.postgis)['platform'] }}
+      publish: true
+      server_version: ${{ inputs.server != '' && fromJSON(inputs.server)['version'] || '' }}
+      server_build: ${{ inputs.server != '' && format('{0}', fromJSON(inputs.server)['build']) || '' }}
+
+  pgrouting:
+    needs: [server, postgis]
+    if: always() && !cancelled() && inputs.pgrouting != '[]' && ((inputs.server == '' && needs.server.result == 'skipped') || (inputs.server != '' && needs.server.result == 'success')) && ((inputs.postgis == '' && needs.postgis.result == 'skipped') || (inputs.postgis != '' && needs.postgis.result == 'success'))
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.pgrouting) }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/build-pg-extension.yml
+    with:
+      package: ${{ matrix.package }}
+      version: ${{ matrix.version }}
+      platform: ${{ matrix.platform }}
+      publish: true
+      server_version: ${{ inputs.server != '' && fromJSON(inputs.server)['version'] || '' }}
+      server_build: ${{ inputs.server != '' && format('{0}', fromJSON(inputs.server)['build']) || '' }}
+      postgis_version: ${{ inputs.postgis != '' && fromJSON(inputs.postgis)['version'] || '' }}
+      postgis_build: ${{ inputs.postgis != '' && format('{0}', fromJSON(inputs.postgis)['build']) || '' }}

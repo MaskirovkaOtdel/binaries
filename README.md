@@ -89,9 +89,10 @@ installs them per major and links their files into that major's server, so an up
 keeps the other. A platform can list fewer majors (`platforms.<platform>.postgres`) where upstream
 supports fewer.
 
-They are built after `postgres` in the same release run (`build-pg-extension.yml`), against
-the published `postgres` package of their major with the build `versions.json` asks for
-(`scripts/postgres-package.sh`): the same compiler, flags and headers as the server that loads
+Each major and platform has its own release chain. When a server is planned, its extensions wait
+for that exact server version and build to be published. Otherwise they use the newest published
+server of that major with the build `versions.json` asks for. The build and clean test use the
+same server: the same compiler, flags and headers as the server that loads
 them. The smoke test (`scripts/smoke-pg-extension.sh`, `scripts/windows/smoke-pg-extension.ps1`)
 runs them in that server the way Flock does: symlinked (copied on Windows) into it, with their
 libraries on `LD_LIBRARY_PATH` on Linux. A package has `lib/` (the modules), `extension/`
@@ -102,8 +103,15 @@ finds next to its library) and links json-c, and on Linux SQLite and libxml2, st
 source is checked against what its upstream publishes (`packages/postgis/source.sh`), and they are
 all published with the release, as PostGIS is GPL-2.0 and GEOS LGPL. Not included: raster
 (GDAL), SFCGAL, `ST_AsMVT`/`ST_AsGeobuf` (protobuf) and `address_standardizer`. pgRouting
-requires PostGIS (`requires` in `versions.json`): its smoke test loads the published PostGIS
-package of its major.
+requires PostGIS (`requires` in `versions.json`): its smoke test loads the exact planned PostGIS
+version and build after publication, or the newest published PostGIS when none is planned. A missing
+input fails the consumer instead of falling back to an older planned producer.
+
+From the repository root, `flockrel postgres-package <major> <platform> <dir> [<version> <build>]`
+downloads and unpacks the server and prints its version.
+`flockrel pg-extension-package <package> <platform> <dir> [<version> <build>]` downloads an extension and prints its archive path. Both use
+`GH_TOKEN` and `GH_REPO`, falling back to `GITHUB_TOKEN` and `GITHUB_REPOSITORY`. The optional
+version and build select an exact uploaded asset.
 
 On Windows, PostGIS and pgRouting come from OSGeo's PostGIS bundles
 (download.osgeo.org/postgis/windows), built for PostgreSQL's MSVC builds and checked against the
@@ -171,6 +179,17 @@ replaced. Run `Release` by hand with `packages` (e.g. `postgres,node`, or `php`,
 `frankenphp`) to publish only some packages, or a build workflow by hand to test a version without
 publishing it. Only admins can run these by hand.
 
+PostgreSQL chains run independently of other release families and of other majors and platforms.
+Within a chain, independent extensions and PostGIS start after its planned server succeeds;
+pgRouting waits for PostGIS but not the independent extensions. If a planned server or PostGIS
+fails, its dependents don't use older assets. Other chains continue. The manifest runs after all
+families finish, including after partial failure or when there is no work; it records what was
+published but does not make a failed Release successful. Run Release again to retry missing work.
+
+`flockrel publish` uploads shared sources and sidecars before the binary. It waits for concurrent
+uploads to finish and fails without uploading the binary if a shared asset remains incomplete.
+Published assets are never replaced. Run Release again to rediscover completed assets and retry.
+
 To rebuild versions that are already published (a security fix in a bundled library, an added
 extension, a bug the tests missed), raise the platform's `build` in `versions.json`. The next run
 builds the newest version of every line again as the new build, next to the old one. A rebuild
@@ -189,6 +208,8 @@ the same version.
 | `build-php-exts-windows.yml` | `php-exts` for one PHP minor |
 | `build-frankenphp-windows.yml` | `frankenphp` for Windows |
 | `build-service.yml` | PostgreSQL, MariaDB (macOS, Linux), Valkey, Redis from source |
+| `release-postgres.yml` | one PostgreSQL major/platform dependency chain |
+| `build-pg-extension.yml` | one PostgreSQL extension build and clean-runner test |
 | `mirror.yml` | everything mirrored, including PHP for Windows |
 
 ### Licenses and sources
@@ -318,14 +339,13 @@ then commit `manifest.pub` and ship the new public key in Flock.
 ```
 versions.json                    what we build: PHP per platform, extensions, FrankenPHP, service lines, manifest expiry, channel timers
 channels.json                    channel decisions: baseline, approvals, holds, yanks
-tools/flockrel/                  release tooling: plan, manifest (channels, build + sign), verify, keygen
+tools/flockrel/                  release tooling: publish, plan, manifest (channels, build + sign), verify, keygen
 packages/<name>/<platform>/      build script per package and platform
 packages/<name>/mirror.sh        download + verify a vendor release (mirrored packages)
 packages/<name>/source.sh        download + verify the upstream source (builds, and published for copyleft)
 scripts/lib.sh                   download and checksum helpers for the package scripts
 scripts/macos/                   static OpenSSL build, relocation of macOS installs (@loader_path)
 scripts/windows/                 php-windows-builder setup, extension packs, Windows smoke tests
-scripts/publish.sh               upload a package (and its sources) to its release
 scripts/ready-issue.sh           keep the Ready for testing issue up to date
 scripts/upstream-issues.sh       turn the weekly check's findings into issues
 scripts/verify-macos.sh          fails when a Mach-O file links outside macOS or targets macOS > 13

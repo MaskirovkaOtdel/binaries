@@ -20,14 +20,108 @@ type build struct {
 	Optional bool `json:"optional,omitempty"`
 }
 
+// postgresChain carries JSON strings so reusable workflows can accept optional rows.
+type postgresChain struct {
+	Major      string `json:"major"`
+	Platform   string `json:"platform"`
+	Server     string `json:"server"`
+	Extensions string `json:"extensions"`
+	PostGIS    string `json:"postgis"`
+	PGRouting  string `json:"pgrouting"`
+}
+
+func partitionPostgres(v *versions, builds, extensions []build) ([]build, []postgresChain, error) {
+	for _, name := range v.packageNames() {
+		for _, required := range v.Packages[name].Requires {
+			if name != "pgrouting" || required != "postgis" {
+				return nil, nil, fmt.Errorf("unsupported dependency: %s requires %s", name, required)
+			}
+		}
+	}
+	type rows struct {
+		major, platform     string
+		server, postgis     *build
+		extensions, routing []build
+	}
+	chains := map[string]*rows{}
+	get := func(major, platform string) *rows {
+		key := major + "\x00" + platform
+		if chains[key] == nil {
+			chains[key] = &rows{major: major, platform: platform, extensions: []build{}, routing: []build{}}
+		}
+		return chains[key]
+	}
+	other := []build{}
+	for _, b := range builds {
+		if b.Package != "postgres" {
+			other = append(other, b)
+			continue
+		}
+		major, _, _ := strings.Cut(b.Version, ".")
+		c := get(major, b.Platform)
+		if c.server != nil {
+			return nil, nil, fmt.Errorf("duplicate postgres server for %s %s", major, b.Platform)
+		}
+		row := b
+		c.server = &row
+	}
+	for _, b := range extensions {
+		m := extensionPackage.FindStringSubmatch(b.Package)
+		if m == nil {
+			return nil, nil, fmt.Errorf("invalid PostgreSQL extension package %q", b.Package)
+		}
+		c := get(m[2], b.Platform)
+		switch m[1] {
+		case "postgis":
+			if c.postgis != nil {
+				return nil, nil, fmt.Errorf("duplicate postgis for %s %s", m[2], b.Platform)
+			}
+			row := b
+			c.postgis = &row
+		case "pgrouting":
+			c.routing = append(c.routing, b)
+		default:
+			c.extensions = append(c.extensions, b)
+		}
+	}
+	keys := make([]string, 0, len(chains))
+	for key := range chains {
+		keys = append(keys, key)
+	}
+	slices.Sort(keys)
+	if len(keys) > 256 || len(other) > 256 {
+		return nil, nil, fmt.Errorf("matrix exceeds 256 rows: postgres_chains=%d other_builds=%d", len(keys), len(other))
+	}
+	encode := func(value any) string {
+		b, _ := json.Marshal(value)
+		return string(b)
+	}
+	out := make([]postgresChain, 0, len(keys))
+	for _, key := range keys {
+		c := chains[key]
+		if len(c.extensions) > 256 || len(c.routing) > 256 {
+			return nil, nil, fmt.Errorf("matrix exceeds 256 rows for postgres %s %s: extensions=%d pgrouting=%d", c.major, c.platform, len(c.extensions), len(c.routing))
+		}
+		row := postgresChain{Major: c.major, Platform: c.platform, Extensions: encode(c.extensions), PGRouting: encode(c.routing)}
+		if c.server != nil {
+			row.Server = encode(c.server)
+		}
+		if c.postgis != nil {
+			row.PostGIS = encode(c.postgis)
+		}
+		out = append(out, row)
+	}
+	return other, out, nil
+}
+
 // runPlan prints, and writes to $GITHUB_OUTPUT, the builds whose release asset doesn't exist yet:
 //
 //	php_macos=[{"package":"php","version":"8.4.26","platform":"macos-arm64","build":1}, ...]   (php and frankenphp)
 //	php_linux=[{"package":"php","version":"8.4.26","platform":"linux-x64","build":1}, ...]   (php and frankenphp)
 //	php_exts_windows=[{"package":"php-exts","version":"8.4","platform":"windows-x64","build":1}, ...]
 //	frankenphp_windows=[{"package":"frankenphp","version":"8.4.26","platform":"windows-x64","build":1}, ...]
-//	builds=[{"package":"postgres","version":"18.6","platform":"windows-x64","build":1}, ...]
-//	extensions=[{"package":"postgis-pg18","version":"3.6.4","platform":"linux-x64","build":1}, ...]
+//	other_builds=[{"package":"redis","version":"8.0","platform":"linux-x64","build":1}, ...]
+//	postgres_chains=[{"major":"18","platform":"linux-x64","server":"...", ...}, ...]
 //	mirrors=[{"package":"mysql","version":"8.4.11","platform":"macos-arm64","build":1}, ...]
 //	any=true|false
 //
@@ -255,14 +349,29 @@ func runPlan(args []string) error {
 		}
 	}
 
+	otherBuilds, postgresChains, err := partitionPostgres(v, builds, extensions)
+	if err != nil {
+		return err
+	}
+	for name, count := range map[string]int{
+		"php_macos": len(phpMacOS), "php_linux": len(phpLinux), "php_exts_windows": len(phpExtsWindows),
+		"frankenphp_windows": len(frankenWindows), "mirrors": len(mirrors),
+	} {
+		if count > 256 {
+			return fmt.Errorf("matrix %s exceeds 256 rows: %d", name, count)
+		}
+	}
 	var out strings.Builder
 	for _, o := range []struct {
 		name string
 		list []build
-	}{{"php_macos", phpMacOS}, {"php_linux", phpLinux}, {"php_exts_windows", phpExtsWindows}, {"frankenphp_windows", frankenWindows}, {"builds", builds}, {"extensions", extensions}, {"mirrors", mirrors}} {
+	}{{"php_macos", phpMacOS}, {"php_linux", phpLinux}, {"php_exts_windows", phpExtsWindows}, {"frankenphp_windows", frankenWindows}, {"mirrors", mirrors}} {
 		j, _ := json.Marshal(o.list)
 		fmt.Fprintf(&out, "%s=%s\n", o.name, j)
 	}
+	otherJSON, _ := json.Marshal(otherBuilds)
+	chainsJSON, _ := json.Marshal(postgresChains)
+	fmt.Fprintf(&out, "other_builds=%s\npostgres_chains=%s\n", otherJSON, chainsJSON)
 	fmt.Fprintf(&out, "any=%t\n", len(phpMacOS)+len(phpLinux)+len(phpExtsWindows)+len(frankenWindows)+len(builds)+len(extensions)+len(mirrors) > 0)
 	fmt.Print(out.String())
 	if path := os.Getenv("GITHUB_OUTPUT"); path != "" {
