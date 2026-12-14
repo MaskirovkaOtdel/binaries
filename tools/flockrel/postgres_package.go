@@ -1,6 +1,7 @@
 package main
 
 import (
+	"archive/zip"
 	"context"
 	"fmt"
 	"io"
@@ -97,17 +98,66 @@ func extractPostgres(path, dir, ext string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	var cmd *exec.Cmd
 	if ext == "zip" {
-		cmd = exec.Command("unzip", "-q", path, "-d", dir)
-	} else {
-		cmd = exec.Command("tar", "-C", dir, "-xzf", path)
+		// In Go: a Windows runner has no unzip on the PATH a program gets.
+		if err := extractZip(path, dir); err != nil {
+			return fmt.Errorf("extract %s: %w", filepath.Base(path), err)
+		}
+		return nil
 	}
+	cmd := exec.Command("tar", "-C", dir, "-xzf", path)
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("extract %s: %w", filepath.Base(path), err)
 	}
 	return nil
+}
+
+func extractZip(path, dir string) error {
+	r, err := zip.OpenReader(path)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	for _, f := range r.File {
+		if !filepath.IsLocal(f.Name) {
+			return fmt.Errorf("unsafe path %q", f.Name)
+		}
+		target := filepath.Join(dir, f.Name)
+		if f.FileInfo().IsDir() {
+			if err := os.MkdirAll(target, 0o755); err != nil {
+				return err
+			}
+			continue
+		}
+		if !f.Mode().IsRegular() {
+			return fmt.Errorf("unsupported entry %q", f.Name)
+		}
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return err
+		}
+		if err := extractZipFile(f, target); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func extractZipFile(f *zip.File, target string) error {
+	src, err := f.Open()
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+	dst, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, f.Mode().Perm()|0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(dst, src); err != nil {
+		dst.Close()
+		return err
+	}
+	return dst.Close()
 }
 
 func (s packageSelector) selectAsset(ctx context.Context, pkg, major, platform, version string, buildNumber int) (*github.ReleaseAsset, string, error) {
