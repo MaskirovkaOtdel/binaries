@@ -10,4 +10,4 @@ name="timescaledb-postgresql-$MAJOR-windows-amd64.zip"
 rm -rf "$DIR" && mkdir -p "$DIR"
 fetch "https://github.com/timescale/timescaledb/releases/download/$V/$name" "$DIR/$name"
 check_sha256 "$DIR/$name" "$(github_digest timescale/timescaledb "$V" "$name")"
-(cd "$DIR" && unzip -q "$name" && rm "$name")
+(cd "$DIR" && unpack_zip "$name" . && rm "$name")

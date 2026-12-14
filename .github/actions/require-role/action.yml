@@ -15,6 +15,7 @@ runs:
         GH_TOKEN: ${{ github.token }}
         ACTOR: ${{ github.triggering_actor }}
         ROLES: ${{ inputs.roles }}
+      #language=bash
       run: |
         role="$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$ACTOR/permission" --jq .role_name)"
         [[ " $ROLES " == *" $role "* ]] || { echo "::error::only $ROLES can run this, not $ACTOR ($role)"; exit 1; }

@@ -1,6 +1,6 @@
 # Builds one release of a PostgreSQL extension for one PostgreSQL major and one platform
 # (packages/<extension>/build.sh on macOS and Linux, packages/<extension>/windows/build.ps1), against
-# Flock's published postgres package of that major (scripts/postgres-package.sh), checks it
+# Flock's published postgres package of that major, checks it
 # (portability on macOS and Linux), smoke-tests it in that postgres on a clean runner, and publishes
 # it as <extension>-pg<major>-<version>-build<N>-<platform>.<ext> on the
 # <extension>-pg<major>-<version> release, next to the upstream source when the license asks for it.
@@ -23,6 +23,18 @@ on:
       publish:
         type: boolean
         default: false
+      server_version:
+        type: string
+        default: ""
+      server_build:
+        type: string
+        default: ""
+      postgis_version:
+        type: string
+        default: ""
+      postgis_build:
+        type: string
+        default: ""
   workflow_dispatch:
     inputs:
       package:
@@ -51,6 +63,10 @@ env:
   GH_REPO: ${{ github.repository }}
   # scripts/lib.sh's github_digest: unauthenticated, GitHub's API limits the shared runners.
   GITHUB_TOKEN: ${{ github.token }}
+  SERVER_VERSION: ${{ inputs.server_version }}
+  SERVER_BUILD: ${{ inputs.server_build }}
+  POSTGIS_VERSION: ${{ inputs.postgis_version }}
+  POSTGIS_BUILD: ${{ inputs.postgis_build }}
 
 jobs:
   build:
@@ -59,12 +75,20 @@ jobs:
     timeout-minutes: 120
     outputs:
       asset: ${{ steps.config.outputs.asset }}
+      pg_version: ${{ steps.postgres.outputs.version }}
+      pg_build: ${{ steps.postgres.outputs.build }}
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/require-role
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: tools/flockrel/go.mod
+      - shell: bash
+        run: go -C tools/flockrel build -o "$RUNNER_TEMP/flockrel${{ runner.os == 'Windows' && '.exe' || '' }}" .
 
       - id: config
         shell: bash
+        #language=bash
         run: |
           [[ "$PKG" =~ ^(.+)-pg([0-9]+)$ ]] || { echo "::error::$PKG is not <extension>-pg<major>"; exit 1; }
           ext="${BASH_REMATCH[1]}" major="${BASH_REMATCH[2]}"
@@ -76,8 +100,19 @@ jobs:
           jq -r --arg p "$ext" '.packages[$p].env // {} | to_entries[] | "\(.key)=\(.value)"' versions.json >> "$GITHUB_ENV"
 
       - name: PostgreSQL ${{ inputs.package }}
+        id: postgres
         shell: bash
-        run: echo "PG_VERSION=$(bash scripts/postgres-package.sh "$MAJOR" "$PLATFORM" pg)" | tee -a "$GITHUB_ENV"
+        #language=bash
+        run: |
+          args=("$MAJOR" "$PLATFORM" pg)
+          if [[ -n "$SERVER_VERSION" || -n "$SERVER_BUILD" ]]; then
+            args+=("$SERVER_VERSION" "$SERVER_BUILD")
+          fi
+          pg_version="$("$RUNNER_TEMP/flockrel${{ runner.os == 'Windows' && '.exe' || '' }}" postgres-package "${args[@]}")"
+          pg_build="${SERVER_BUILD:-$(jq -r --arg pl "$PLATFORM" '.packages.postgres.platforms[$pl].build' versions.json)}"
+          echo "PG_VERSION=$pg_version" >> "$GITHUB_ENV"
+          echo "version=$pg_version" >> "$GITHUB_OUTPUT"
+          echo "build=$pg_build" >> "$GITHUB_OUTPUT"
 
       - name: Build
         if: runner.os == 'macOS'
@@ -103,6 +138,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: bash
         # windows/fetch.sh, where the vendor builds for Windows (TimescaleDB): its build, checked.
+        #language=bash
         run: |
           if [[ -f "packages/$EXT/windows/fetch.sh" ]]; then
             bash "packages/$EXT/windows/fetch.sh" "$VERSION" "$MAJOR" "$EXT-work/src"
@@ -119,6 +155,7 @@ jobs:
         shell: bash
         env:
           ASSET: ${{ steps.config.outputs.asset }}
+        #language=bash
         run: |
           [[ -d out ]] || { echo "::error::no build for $PKG on $PLATFORM"; exit 1; }
           jq -n --arg package "$PKG" --arg version "$VERSION" --argjson build "$BUILD" --arg platform "$PLATFORM" \
@@ -149,22 +186,37 @@ jobs:
     timeout-minutes: 20
     env:
       ASSET: ${{ needs.build.outputs.asset }}
+      PG_VERSION: ${{ needs.build.outputs.pg_version }}
+      PG_BUILD: ${{ needs.build.outputs.pg_build }}
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: tools/flockrel/go.mod
+      - shell: bash
+        run: go -C tools/flockrel build -o "$RUNNER_TEMP/flockrel${{ runner.os == 'Windows' && '.exe' || '' }}" .
       - uses: actions/download-artifact@v8
         with:
           name: ${{ env.ASSET }}
-      # Before Homebrew is moved away: gh comes from it on macOS.
+      # Before Homebrew is moved away: archive tools may come from it on macOS.
       - name: PostgreSQL
         shell: bash
+        #language=bash
         run: |
           [[ "$PKG" =~ ^(.+)-pg([0-9]+)$ ]]
           { echo "EXT=${BASH_REMATCH[1]}"; echo "MAJOR=${BASH_REMATCH[2]}"; } >> "$GITHUB_ENV"
-          bash scripts/postgres-package.sh "${BASH_REMATCH[2]}" "$PLATFORM" pg
+          ext="${BASH_REMATCH[1]}" major="${BASH_REMATCH[2]}"
+          flockrel="$RUNNER_TEMP/flockrel${{ runner.os == 'Windows' && '.exe' || '' }}"
+          "$flockrel" postgres-package "$major" "$PLATFORM" pg "$PG_VERSION" "$PG_BUILD"
           # Extensions it requires (pgRouting: PostGIS), their newest published package.
           required=()
-          for r in $(jq -r --arg p "${BASH_REMATCH[1]}" '.packages[$p].requires // [] | .[]' versions.json); do
-            required+=("$(bash scripts/pg-extension-package.sh "$r-pg${BASH_REMATCH[2]}" "$PLATFORM" required)")
+          for r in $(jq -r --arg p "$ext" '.packages[$p].requires // [] | .[]' versions.json); do
+            args=("$r-pg$major" "$PLATFORM" required)
+            if [[ "$r" == postgis && ( -n "$POSTGIS_VERSION" || -n "$POSTGIS_BUILD" ) ]]; then
+              args+=("$POSTGIS_VERSION" "$POSTGIS_BUILD")
+            fi
+            archive="$("$flockrel" pg-extension-package "${args[@]}")"
+            required+=("$archive")
           done
           echo "REQUIRED=${required[*]:-}" >> "$GITHUB_ENV"
       - name: Hide Homebrew
@@ -177,6 +229,7 @@ jobs:
       - name: Remove other runtimes from PATH
         if: runner.os == 'Windows'
         shell: pwsh
+        #language=powershell
         run: |
           $clean = ($env:PATH -split ';' | Where-Object { $_ -and -not (Test-Path (Join-Path $_ 'msys-2.0.dll')) -and -not (Test-Path (Join-Path $_ 'libwinpthread-1.dll')) }) -join ';'
           Add-Content $env:GITHUB_ENV "PATH=$clean"
@@ -199,4 +252,8 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: ${{ env.ASSET }}
-      - run: bash scripts/publish.sh "$PKG" "$VERSION" "$ASSET"
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: tools/flockrel/go.mod
+      - run: go -C tools/flockrel build -o "$RUNNER_TEMP/flockrel" .
+      - run: '"$RUNNER_TEMP/flockrel" publish "$PKG" "$VERSION" "$ASSET"'

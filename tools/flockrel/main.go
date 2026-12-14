@@ -25,6 +25,12 @@ func main() {
 	}
 	var err error
 	switch cmd, args := os.Args[1], os.Args[2:]; cmd {
+	case "publish":
+		err = runPublish(args)
+	case "postgres-package":
+		err = runPostgresPackage(args, true)
+	case "pg-extension-package":
+		err = runPostgresPackage(args, false)
 	case "plan":
 		err = runPlan(args)
 	case "manifest":
@@ -47,6 +53,6 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: flockrel plan|manifest|decide|check|verify|keygen [flags]")
+	fmt.Fprintln(os.Stderr, "usage: flockrel publish|postgres-package|pg-extension-package|plan|manifest|decide|check|verify|keygen [flags]")
 	os.Exit(2)
 }

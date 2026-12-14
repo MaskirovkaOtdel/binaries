@@ -35,6 +35,15 @@ github_digest() {
     | jq -r --arg n "$3" '.assets[] | select(.name == $n) | .digest // "" | sub("^sha256:"; "")'
 }
 
+# unpack_zip <zip> <dir>: without unzip (Git Bash on a Windows runner has none), Windows' own tar.
+unpack_zip() {
+  if command -v unzip >/dev/null; then
+    unzip -q "$1" -d "$2"
+  else
+    "${SYSTEMROOT:-C:\\Windows}/System32/tar.exe" -xf "$1" -C "$2"
+  fi
+}
+
 # pack <dir> <archive>: an archive of the directory's contents, tar.gz or zip by extension.
 pack() {
   local dir="$1" archive; archive="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"

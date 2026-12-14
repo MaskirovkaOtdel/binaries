@@ -6,8 +6,8 @@
 #   php-linux  PHP and FrankenPHP for Linux, x64 and arm64 (build-php-linux.yml)
 #   php-exts-windows    extension packs for Windows PHP, one per minor (build-php-exts-windows.yml)
 #   frankenphp-windows  FrankenPHP for Windows (build-frankenphp-windows.yml)
-#   builds     services built from source: PostgreSQL, MariaDB (macOS, Linux), Valkey, Redis (build-service.yml)
-#   extensions PostgreSQL extensions, one package per major, after postgres (build-pg-extension.yml)
+#   builds     services built from source except PostgreSQL (build-service.yml)
+#   postgres   independent PostgreSQL major/platform chains (release-postgres.yml)
 #   mirrors    mirrored from the vendor: PHP for Windows, MySQL, MongoDB, Node.js, ... (mirror.yml)
 name: Release
 
@@ -39,8 +39,8 @@ jobs:
       php_linux: ${{ steps.plan.outputs.php_linux }}
       php_exts_windows: ${{ steps.plan.outputs.php_exts_windows }}
       frankenphp_windows: ${{ steps.plan.outputs.frankenphp_windows }}
-      builds: ${{ steps.plan.outputs.builds }}
-      extensions: ${{ steps.plan.outputs.extensions }}
+      other_builds: ${{ steps.plan.outputs.other_builds }}
+      postgres_chains: ${{ steps.plan.outputs.postgres_chains }}
       mirrors: ${{ steps.plan.outputs.mirrors }}
     steps:
       - uses: actions/checkout@v7
@@ -121,12 +121,11 @@ jobs:
 
   builds:
     needs: plan
-    if: needs.plan.outputs.builds != '[]'
+    if: needs.plan.outputs.other_builds != '[]'
     strategy:
       fail-fast: false
-      max-parallel: 8
       matrix:
-        include: ${{ fromJSON(needs.plan.outputs.builds) }}
+        include: ${{ fromJSON(needs.plan.outputs.other_builds) }}
     permissions:
       contents: write
     uses: ./.github/workflows/build-service.yml
@@ -136,31 +135,27 @@ jobs:
       platform: ${{ matrix.platform }}
       publish: true
 
-  # After the services: an extension is built against the postgres package of its major, which
-  # this run may just have published (a new build). Also when a service failed.
-  extensions:
-    needs: [plan, builds]
-    if: always() && needs.plan.result == 'success' && needs.plan.outputs.extensions != '[]'
+  postgres:
+    needs: plan
+    if: needs.plan.outputs.postgres_chains != '[]'
     strategy:
       fail-fast: false
-      max-parallel: 8
       matrix:
-        include: ${{ fromJSON(needs.plan.outputs.extensions) }}
+        include: ${{ fromJSON(needs.plan.outputs.postgres_chains) }}
     permissions:
       contents: write
-    uses: ./.github/workflows/build-pg-extension.yml
+    uses: ./.github/workflows/release-postgres.yml
     with:
-      package: ${{ matrix.package }}
-      version: ${{ matrix.version }}
-      platform: ${{ matrix.platform }}
-      publish: true
+      server: ${{ matrix.server }}
+      extensions: ${{ matrix.extensions }}
+      postgis: ${{ matrix.postgis }}
+      pgrouting: ${{ matrix.pgrouting }}
 
   mirrors:
     needs: plan
     if: needs.plan.outputs.mirrors != '[]'
     strategy:
       fail-fast: false
-      max-parallel: 8
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.mirrors) }}
     permissions:
@@ -173,7 +168,7 @@ jobs:
       publish: true
 
   manifest:
-    needs: [plan, php-macos, php-linux, php-exts-windows, frankenphp-windows, builds, extensions, mirrors]
+    needs: [plan, php-macos, php-linux, php-exts-windows, frankenphp-windows, builds, postgres, mirrors]
     # Also after failed builds: whatever did get published belongs in the manifests.
     if: always() && needs.plan.result == 'success'
     permissions:
