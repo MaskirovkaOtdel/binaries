@@ -225,7 +225,7 @@
         "linux-x64": { "how": "mirror", "build": 1 },
         "linux-arm64": { "how": "mirror", "build": 1 }
       },
-      "env": { "SIGNER_MACOS": "Node.js|OpenJS", "SIGNER_WINDOWS": "Node.js|OpenJS" }
+      "env": { "SIGNER_MACOS": "Node.js|OpenJS", "SIGNER_WINDOWS": "Node.js|OpenJS", "LINUX_SYSTEM_LIBS": "libatomic.so.1" }
     }
   },
   "manifest": {

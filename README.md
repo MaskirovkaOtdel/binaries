@@ -165,7 +165,8 @@ build has `flock-package.json` at the top (what it is, how it was built) and `LI
   MySQL searches first.
 - **Linux builds** link only libraries every desktop Linux has, or bundle them, and need no newer
   glibc than Ubuntu 24.04's (`scripts/verify-linux.sh`). Mirrored MongoDB also links OpenSSL and
-  libcurl, and MySQL libkeyutils: Flock's Linux packages depend on them.
+  libcurl, MySQL libkeyutils, and Node.js (from 26.15) libatomic: Flock's Linux packages depend on
+  them.
 - **PostgreSQL on Windows** refuses to run as an administrator: start it with `pg_ctl`, which drops
   the administrator rights first.
 - **PHP on Windows** is only mirrored while it is windows.php.net's current build of its minor

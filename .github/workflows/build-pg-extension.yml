@@ -123,7 +123,10 @@ jobs:
 
       - name: Build tools
         if: runner.os == 'Linux'
-        run: sudo apt-get install -y --no-install-recommends cmake bison flex patchelf
+        # update first: the runner image's package index goes stale, and the mirror drops superseded versions.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake bison flex patchelf
       - name: Build
         if: runner.os == 'Linux'
         run: bash "packages/$EXT/build.sh" "$VERSION" pg out
