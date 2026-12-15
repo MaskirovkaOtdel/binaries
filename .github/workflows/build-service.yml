@@ -96,7 +96,10 @@ jobs:
           key: openssl-${{ env.OPENSSL_VERSION }}-${{ inputs.platform }}
       - name: Build tools
         if: runner.os == 'Linux'
-        run: sudo apt-get install -y --no-install-recommends cmake bison flex patchelf uuid-dev libncurses-dev
+        # update first: the runner image's package index goes stale, and the mirror drops superseded versions.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake bison flex patchelf uuid-dev libncurses-dev
       - name: Build
         if: runner.os == 'Linux'
         run: bash "packages/$PKG/linux/build.sh" "$VERSION" out

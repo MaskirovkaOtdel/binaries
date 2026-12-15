@@ -7,7 +7,8 @@
 # debug/elf has libraries of other systems there), and nothing runs them.
 # Usage: scripts/verify-linux.sh <dir>
 #   LINUX_SYSTEM_LIBS  more system libraries a mirrored package may link (versions.json: MongoDB's
-#                      OpenSSL and libcurl); Flock's Linux packages depend on them
+#                      OpenSSL and libcurl, Node.js's libatomic); Flock's Linux packages depend
+#                      on them
 set -uo pipefail
 DIR="${1:?usage: verify-linux.sh <dir>}"
 system='^(libc|libm|libpthread|libdl|librt|libutil|libresolv|libcrypt|libgcc_s|libstdc\+\+|libz|libuuid|libtinfo|libncurses|libncursesw|ld-linux-x86-64|ld-linux-aarch64)\.so'
