@@ -29,10 +29,10 @@ sed -i 's/__GNU_VISIBLE/1/' /usr/include/dlfcn.h
 cd "valkey-$VERSION"
 # TLS stays off like on macOS: Flock only listens on 127.0.0.1.
 # _GNU_SOURCE: MSYS's newlib only declares asprintf() and friends with it.
-# FD_SETSIZE: MSYS has only select(), and its fd_set is far smaller than the event loop Valkey
-# sizes for maxclients (at most 3200 open files under MSYS, plus Valkey's reserve); Valkey 9.2
-# refuses to start when the loop doesn't fit, older versions overran the set.
-make -j"$(nproc)" BUILD_TLS=no MALLOC=libc USE_SYSTEMD=no CFLAGS="-D_GNU_SOURCE -DFD_SETSIZE=4096 -Wno-char-subscripts"
+# FD_SETSIZE: MSYS has only select(), and its fd_set is far smaller than the event loops Valkey
+# creates (the server's for maxclients, at most 3200 open files under MSYS; valkey-benchmark's
+# for 10240). Valkey 9.2 refuses to start when a loop doesn't fit; older versions overran the set.
+make -j"$(nproc)" BUILD_TLS=no MALLOC=libc USE_SYSTEMD=no CFLAGS="-D_GNU_SOURCE -DFD_SETSIZE=16384 -Wno-char-subscripts"
 
 cd "$WORK/.."
 rm -rf "$OUT" && mkdir -p "$OUT/LICENSES"
