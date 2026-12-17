@@ -220,7 +220,7 @@ func (p *publisher) waitAsset(ctx context.Context, id int64, tag, name string) e
 func publishTitle(pkg, config string) string {
 	names := map[string]string{
 		"postgres": "PostgreSQL", "mariadb": "MariaDB", "mysql": "MySQL", "mongodb": "MongoDB",
-		"redis": "Redis", "valkey": "Valkey", "meilisearch": "Meilisearch", "typesense": "Typesense",
+		"redis": "Redis", "valkey": "Valkey", "rabbitmq": "RabbitMQ", "meilisearch": "Meilisearch", "typesense": "Typesense",
 		"rustfs": "RustFS", "node": "Node.js", "php": "PHP", "php-exts": "PHP extensions",
 		"rust": "Rust", "go": "Go", "laravel-cli": "Laravel CLI",
 		"frankenphp": "FrankenPHP for PHP", "pgvector": "pgvector", "postgis": "PostGIS",

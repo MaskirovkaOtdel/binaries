@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Builds the RabbitMQ package for Linux (x64 or arm64, whichever machine it runs on): RabbitMQ's
+# own generic-unix release (compiled Erlang code, the same on every platform; checked against its
+# signature) with the Erlang/OTP runtime it runs on in erlang/, built here from source. Erlang
+# links a static OpenSSL and its bundled zlib, and otherwise only glibc and libstdc++; without the
+# applications RabbitMQ doesn't use (as RabbitMQ's own Docker image leaves them out).
+# bin/ has RabbitMQ's commands, run with the package's Erlang whatever is on PATH.
+# Usage: packages/rabbitmq/linux/build.sh <version> <out-dir>
+#   OTP_VERSION      Erlang/OTP to build (required; one this RabbitMQ line supports)
+#   OPENSSL_VERSION  OpenSSL to link statically (required)
+set -euo pipefail
+V="${1:?usage: build.sh <version> <out-dir>}"
+OUT="$(mkdir -p "${2:?usage: build.sh <version> <out-dir>}" && cd "$2" && pwd)"
+: "${OTP_VERSION:?OTP_VERSION is required}" "${OPENSSL_VERSION:?OPENSSL_VERSION is required}"
+ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
+WORK="${WORK_DIR:-$PWD/rabbitmq-work}"
+JOBS="$(nproc)"
+
+mkdir -p "$WORK" && cd "$WORK"
+echo "::group::OpenSSL $OPENSSL_VERSION"
+bash "$ROOT/scripts/linux/openssl.sh" "$OPENSSL_VERSION" "$WORK/openssl"
+echo "::endgroup::"
+
+echo "::group::Configure Erlang/OTP $OTP_VERSION"
+bash "$ROOT/packages/rabbitmq/otp-source.sh" "$OTP_VERSION" otp.tar.gz
+rm -rf otp && mkdir otp && tar -C otp --strip-components 1 -xzf otp.tar.gz
+cd otp
+# Without termcap, erl needs no ncurses (its shell has no line editing then; nothing here uses it).
+./configure \
+  --with-ssl="$WORK/openssl" --disable-dynamic-ssl-lib --with-ssl-rpath=no \
+  --enable-builtin-zlib --without-termcap --disable-sctp \
+  --without-javac --without-jinterface --without-odbc --without-wx \
+  --without-common_test --without-debugger --without-dialyzer --without-diameter --without-edoc \
+  --without-et --without-eunit --without-ftp --without-megaco --without-observer --without-reltool \
+  --without-snmp --without-ssh --without-tftp
+echo "::endgroup::"
+
+echo "::group::Build Erlang/OTP"
+make -j"$JOBS"
+rm -rf "$OUT" && mkdir -p "$OUT"
+make release RELEASE_ROOT="$OUT/erlang"
+cd "$WORK"
+echo "::endgroup::"
+
+# OTP's own installation step: bin/ with erl, erlc, escript, epmd and the boot files. erl finds
+# its folder from where it is (the nearest parent with erts-<version>), so the package runs from
+# any folder; the build folder that Install records as the fallback is taken out again.
+erts="$(basename "$OUT"/erlang/erts-*)"
+(cd "$OUT/erlang" && ./Install -minimal "$OUT/erlang")
+sed -i "s|$OUT/erlang|/nonexistent|g" "$OUT/erlang/bin/erl" "$OUT/erlang/$erts/bin/erl"
+# start and start_erl run an embedded system from a fixed folder: not how RabbitMQ starts.
+rm -f "$OUT/erlang/Install" "$OUT"/erlang/bin/start "$OUT"/erlang/bin/start_erl "$OUT/erlang/$erts/bin/start"
+if grep -rIl "$OUT" "$OUT/erlang"; then echo "::error::the build folder is left in these files" >&2; exit 1; fi
+# Sources, headers, static libraries and examples: nothing runs them.
+rm -rf "$OUT/erlang/usr" "$OUT/erlang/misc" "$OUT"/erlang/lib/*/src "$OUT"/erlang/lib/*/examples \
+  "$OUT"/erlang/lib/*/c_src "$OUT"/erlang/lib/*/doc "$OUT"/erlang/"$erts"/{src,doc,include,lib,man} \
+  "$OUT"/erlang/"$erts"/bin/*.src
+find "$OUT/erlang" -name '*.a' -delete
+find "$OUT/erlang" -type f \( -perm -u+x -o -name '*.so' \) -exec sh -c 'file -b "$1" | grep -q ^ELF && strip --strip-unneeded "$1"' _ {} \;
+
+echo "::group::RabbitMQ $V"
+bash "$ROOT/packages/rabbitmq/fetch.sh" "$V" "rabbitmq-server-generic-unix-$V.tar.xz" rabbitmq.tar.xz
+tar -C "$OUT" --strip-components 1 -xJf rabbitmq.tar.xz
+# RabbitMQ's commands start `erl` from PATH, or from ERL_DIR when that is set.
+mkdir -p "$OUT/bin"
+for f in "$OUT"/sbin/rabbitmq*; do
+  name="$(basename "$f")"
+  [[ "$name" == rabbitmq-env || "$name" == rabbitmq-defaults ]] && continue
+  cat >"$OUT/bin/$name" <<EOF
+#!/bin/sh
+# Runs RabbitMQ's $name with the Erlang of this package.
+here="\$(cd "\$(dirname "\$0")/.." && pwd -P)"
+ERL_DIR="\$here/erlang/bin/" PATH="\$here/erlang/bin:\$PATH" exec "\$here/sbin/$name" "\$@"
+EOF
+  chmod +x "$OUT/bin/$name"
+done
+echo "::endgroup::"
+
+mkdir -p "$OUT/LICENSES/rabbitmq" "$OUT/LICENSES/erlang-otp"
+mv "$OUT"/LICENSE "$OUT"/LICENSE-* "$OUT/LICENSES/rabbitmq/"
+rm -f "$OUT/INSTALL"
+cp otp/LICENSE.txt "$OUT/LICENSES/erlang-otp.txt"
+cp otp/LICENSES/* "$OUT/LICENSES/erlang-otp/"
+cp "$WORK/openssl/LICENSE.txt" "$OUT/LICENSES/openssl.txt"
+
+"$OUT/erlang/bin/erl" -noshell -eval \
+  '[{_, _, SSL}] = crypto:info_lib(), io:format("Erlang/OTP ~s, erts ~s, ~s~n", [erlang:system_info(otp_release), erlang:system_info(version), SSL]), halt().' \
+  || { echo "::error::the packaged Erlang doesn't start" >&2; exit 1; }
+"$OUT/bin/rabbitmqctl" version
