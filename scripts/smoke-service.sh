@@ -120,7 +120,10 @@ case "$PKG" in
     # Everything a node writes goes where the environment says: its data, logs, the plugins that
     # are on, and the cookie in HOME. epmd (Erlang's port mapper, which outlives the node) gets a
     # port of its own, so it never meets another Erlang's on 4369.
-    mkdir -p "$tmp/home" "$tmp/logs"
+    # From a folder with a space in its name, as Flock's on macOS has ("Application Support").
+    mkdir -p "$tmp/home" "$tmp/logs" "$tmp/with space"
+    mv "$D" "$tmp/with space/pkg" && D="$tmp/with space/pkg"
+    data="$tmp/with space/data"
     printf 'listeners.tcp.default = 127.0.0.1:56729\nmanagement.tcp.ip = 127.0.0.1\nmanagement.tcp.port = 15679\n' >"$tmp/rabbitmq.conf"
     export HOME="$tmp/home" RABBITMQ_NODENAME=flock-smoke@localhost RABBITMQ_DIST_PORT=25679 \
       RABBITMQ_MNESIA_BASE="$data" RABBITMQ_LOG_BASE="$tmp/logs" RABBITMQ_CONFIG_FILE="$tmp/rabbitmq.conf" \
