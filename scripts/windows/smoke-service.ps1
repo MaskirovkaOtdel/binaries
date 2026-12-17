@@ -212,7 +212,7 @@ switch ($Package) {
         Check 'stop epmd' {
             for ($i = 0; $i -lt 50; $i++) {
                 & "$erts\bin\epmd.exe" -kill 2>&1 | Out-Null
-                if (-not (Get-Process epmd -ErrorAction SilentlyContinue)) { return }
+                if (-not (Get-Process epmd -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$D*" })) { return }
                 Start-Sleep -Milliseconds 200
             }
             throw 'epmd is still running'

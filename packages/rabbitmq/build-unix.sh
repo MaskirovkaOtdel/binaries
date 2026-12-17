@@ -18,7 +18,8 @@ case "$(uname -s)" in Darwin) OS=macos ;; *) OS=linux ;; esac
 WORK="${WORK_DIR:-$PWD/rabbitmq-work}"
 JOBS="$(getconf _NPROCESSORS_ONLN)"
 
-mkdir -p "$WORK" && cd "$WORK"
+# Absolute: OpenSSL and Erlang are configured with paths below it, from other folders.
+WORK="$(mkdir -p "$WORK" && cd "$WORK" && pwd)" && cd "$WORK"
 echo "::group::OpenSSL $OPENSSL_VERSION"
 bash "$ROOT/scripts/$OS/openssl.sh" "$OPENSSL_VERSION" "$WORK/openssl"
 echo "::endgroup::"

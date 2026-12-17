@@ -34,13 +34,14 @@ unpack_zip "$tmp/$otp" "$dir/erlang"
 bash "$HERE/fetch.sh" "$V" "rabbitmq-server-windows-$V.zip" "$tmp/rabbitmq.zip"
 unpack_zip "$tmp/rabbitmq.zip" "$tmp/rabbitmq"
 mv "$tmp/rabbitmq"/rabbitmq_server-*/* "$dir/"
-# RabbitMQ's commands take Erlang from ERLANG_HOME. Not rabbitmq-service: Flock runs the server
+# RabbitMQ's commands take Erlang from ERLANG_HOME (set for the command only, not for the
+# console it was typed in). Not rabbitmq-service: Flock runs the server
 # as a process of its own, not as a Windows service.
 mkdir "$dir/bin"
 for f in "$dir"/sbin/rabbitmq*.bat; do
   name="$(basename "$f")"
   case "$name" in rabbitmq-env.bat | rabbitmq-defaults.bat | rabbitmq-service.bat) continue ;; esac
-  printf '@echo off\r\nrem Runs RabbitMQ'"'"'s %s with the Erlang of this package.\r\nfor %%%%I in ("%%~dp0..\\erlang") do set "ERLANG_HOME=%%%%~fI"\r\ncall "%%~dp0..\\sbin\\%s" %%*\r\n' \
+  printf '@echo off\r\nrem Runs RabbitMQ'"'"'s %s with the Erlang of this package.\r\nsetlocal\r\nfor %%%%I in ("%%~dp0..\\erlang") do set "ERLANG_HOME=%%%%~fI"\r\ncall "%%~dp0..\\sbin\\%s" %%*\r\n' \
     "$name" "$name" >"$dir/bin/$name"
 done
 
