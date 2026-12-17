@@ -28,7 +28,7 @@ vendor's own binaries, checked against the vendor's checksum or signature.
 | `mongodb` | mirrored | mirrored | mirrored: the Ubuntu 24.04 build (22.04's for 7.0) | 7.0, 8.0, 9.0 |
 | `valkey` | built | built with MSYS2 (`fork()` for persistence) | built | 9.1 |
 | `redis` | built | – (Valkey only) | – (Valkey only) | 7.2, 7.4, 8.4, 8.10 |
-| `rabbitmq` | – (not yet) | – (not yet) | RabbitMQ's own release, with an Erlang/OTP runtime built here | 4.4 |
+| `rabbitmq` | RabbitMQ's own release, with an Erlang/OTP runtime built here | mirrored: RabbitMQ's own release with Erlang's Windows build | as on macOS | 4.4 |
 | `meilisearch` | mirrored (Community Edition) | mirrored (Community Edition) | mirrored (Community Edition) | 1 |
 | `typesense` | mirrored | – (no Windows build upstream) | mirrored | 29, 30 |
 | `rustfs` | mirrored | mirrored | mirrored | 1 |
@@ -154,7 +154,7 @@ build has `flock-package.json` at the top (what it is, how it was built) and `LI
 | `postgres` | `bin/`, `lib/`, `share/` (relocatable), `include/` and PGXS (Windows: `lib/postgres.lib`) to build extensions against it |
 | `mariadb` (macOS, Linux) | `bin/`, `scripts/mariadb-install-db`, `share/`, `lib/plugin/`; run with `--basedir` |
 | `valkey`, `redis` | `<name>-server`, `<name>-cli`, `<name>-benchmark` (Windows: with the MSYS2 DLLs) |
-| `rabbitmq` | `bin/` (`rabbitmq-server`, `rabbitmqctl`, `rabbitmq-plugins`, …: RabbitMQ's commands, run with the package's Erlang), `erlang/` (the Erlang/OTP runtime, relocatable), and RabbitMQ's own `sbin/`, `plugins/`, `escript/`, `etc/` |
+| `rabbitmq` | `bin/` (`rabbitmq-server`, `rabbitmqctl`, `rabbitmq-plugins`, …, on Windows `.bat`: RabbitMQ's commands, run with the package's Erlang), `erlang/` (the Erlang/OTP runtime, relocatable), and RabbitMQ's own `sbin/`, `plugins/`, `escript/`, `etc/` |
 | `meilisearch`, `rustfs`, `typesense`, `cloudflared`, `laravel-cli` | the executable and its license |
 | `go` | `bin/` (`go`, `gofmt`), `pkg/`, `src/`, …: Go's archive without its top folder, a GOROOT to run from |
 | `rust` | `bin/` (`rustc`, `cargo`, `cargo-clippy`, `rustfmt`, …), `lib/`: one folder made of Rust's own archives; put `bin/` on `PATH` (Windows: and `llvm-mingw/bin/`) |
@@ -178,6 +178,8 @@ build has `flock-package.json` at the top (what it is, how it was built) and `LI
   plugins and cookie comes from `RABBITMQ_*` and `HOME`. Erlang's port mapper (`epmd`) keeps
   running after the node stops and is shared by every Erlang on the machine on port 4369 unless
   `ERL_EPMD_PORT` says otherwise. The management plugin is in the package, but off until enabled.
+  On Windows, Erlang needs the Visual C++ runtime (as PHP does), and a node keeps everything
+  under `RABBITMQ_BASE` (`%APPDATA%\RabbitMQ` when unset).
 - **Meilisearch** is only ever the MIT Community Edition, never the BUSL `meilisearch-enterprise-*`
   builds.
 
@@ -220,7 +222,7 @@ the same version.
 | `build-php-linux.yml` | `php` and `frankenphp` for Linux, x64 and arm64 (static-php-cli, glibc) |
 | `build-php-exts-windows.yml` | `php-exts` for one PHP minor |
 | `build-frankenphp-windows.yml` | `frankenphp` for Windows |
-| `build-service.yml` | PostgreSQL, MariaDB (macOS, Linux), Valkey, Redis from source; RabbitMQ with its Erlang |
+| `build-service.yml` | PostgreSQL, MariaDB (macOS, Linux), Valkey, Redis from source; RabbitMQ with its Erlang (macOS, Linux) |
 | `release-postgres.yml` | one PostgreSQL major/platform dependency chain |
 | `build-pg-extension.yml` | one PostgreSQL extension build and clean-runner test |
 | `mirror.yml` | everything mirrored, including PHP for Windows |

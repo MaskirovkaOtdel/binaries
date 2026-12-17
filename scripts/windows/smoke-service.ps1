@@ -144,6 +144,83 @@ switch ($Package) {
         Check 'accepts connections' { Wait-Port 27029 $p "$tmp/out.log" }
         Stop-Server $p
     }
+    'rabbitmq' {
+        # Everything a node writes goes where the environment says (RABBITMQ_BASE would be
+        # %APPDATA%\RabbitMQ). epmd (Erlang's port mapper, which outlives the node) gets a port of
+        # its own, so it never meets another Erlang's on 4369. No ERLANG_HOME: the package's
+        # commands have to find the Erlang next to them.
+        $base = Join-Path $tmp 'base'
+        New-Item -ItemType Directory -Force $base | Out-Null
+        Set-Content "$base\rabbitmq.conf" "listeners.tcp.default = 127.0.0.1:56729`nmanagement.tcp.ip = 127.0.0.1`nmanagement.tcp.port = 15679"
+        $env:ERLANG_HOME = $null
+        $env:RABBITMQ_BASE = $base
+        $env:RABBITMQ_NODENAME = 'flock-smoke@localhost'
+        $env:RABBITMQ_DIST_PORT = '25679'
+        $env:RABBITMQ_CONFIG_FILE = "$base\rabbitmq.conf"
+        $env:RABBITMQ_ENABLED_PLUGINS_FILE = "$base\enabled_plugins"
+        $env:ERL_EPMD_ADDRESS = '127.0.0.1'
+        $env:ERL_EPMD_PORT = '43699'
+        $ctl = "$D\bin\rabbitmqctl.bat"
+        $erts = (Get-ChildItem "$D\erlang" -Directory -Filter 'erts-*')[0].FullName
+        # The expression has no double quotes in it: they don't survive every PowerShell's way of passing arguments.
+        Check 'its own Erlang (OTP, OpenSSL)' {
+            Invoke-Native "$D\erlang\bin\erl.exe" @('-noshell', '-eval', 'io:put_chars([erlang:system_info(otp_release), 32, element(3, hd(crypto:info_lib()))]), halt().')
+        }
+        Check 'version' { $v = ((Invoke-Native $ctl @('version')) -split "`n")[-1].Trim(); if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "printed $v" }; $v }
+        Check 'enable the management plugin' { Invoke-Native "$D\bin\rabbitmq-plugins.bat" @('enable', '--offline', 'rabbitmq_management') | Out-Null }
+        $p = Start-Server $env:ComSpec @('/c', "$D\bin\rabbitmq-server.bat")
+        Check 'start' { Wait-Port 56729 $p "$tmp/out.log" }
+        Check 'await startup' { Invoke-Native $ctl @('await_startup', '--timeout', '60') | Out-Null }
+        Check 'status' { Invoke-Native $ctl @('status') | Out-Null }
+        # AMQP 0-9-1, which PHP's clients speak: the server answers the protocol header with
+        # Connection.Start, which begins with what it can do.
+        Check 'AMQP 0-9-1 handshake' {
+            $c = [System.Net.Sockets.TcpClient]::new('127.0.0.1', 56729)
+            try {
+                $s = $c.GetStream(); $s.ReadTimeout = 5000
+                $s.Write([byte[]](0x41, 0x4D, 0x51, 0x50, 0, 0, 9, 1), 0, 8)
+                $buf = [byte[]]::new(100); $n = 0
+                while ($n -lt 100) { $r = $s.Read($buf, $n, 100 - $n); if ($r -le 0) { break }; $n += $r }
+                if ([System.Text.Encoding]::ASCII.GetString($buf, 0, $n) -notmatch 'capabilities') { throw "no Connection.Start in the first $n bytes" }
+            } finally { $c.Dispose() }
+        }
+        # Through the management API, as guest (which may only log in from this machine): a durable
+        # queue, and a delayed message the way Laravel's queue drivers do it (a queue whose messages
+        # expire into the real one).
+        $auth = @{ Authorization = 'Basic ' + [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes('guest:guest')) }
+        function Api([string] $method, [string] $path, [string] $body) {
+            Invoke-RestMethod -Method $method "http://127.0.0.1:15679/api/$path" -Headers $auth -ContentType 'application/json' -Body $body
+        }
+        function Publish([string] $queue, [string] $payload) {
+            $r = Api Post 'exchanges/%2F/amq.default/publish' "{`"properties`":{`"delivery_mode`":2},`"routing_key`":`"$queue`",`"payload`":`"$payload`",`"payload_encoding`":`"string`"}"
+            if (-not $r.routed) { throw "$payload was not routed to $queue" }
+        }
+        function Get-Message([string] $queue, [string] $payload) {
+            $r = @(Api Post "queues/%2F/$queue/get" '{"count":1,"ackmode":"ack_requeue_false","encoding":"auto"}')
+            if ($r.Count -ne 1 -or $r[0].payload -ne $payload) { throw "expected $payload in $queue, got $($r | ConvertTo-Json -Compress)" }
+        }
+        Check 'management API' { Wait-Http 'http://127.0.0.1:15679/' | Out-Null }
+        Check 'declare a durable queue' { Api Put 'queues/%2F/flock' '{"durable":true}' | Out-Null }
+        Check 'declare a quorum queue' { Api Put 'queues/%2F/flock.quorum' '{"durable":true,"arguments":{"x-queue-type":"quorum"}}' | Out-Null }
+        Check 'declare a delay queue' {
+            Api Put 'queues/%2F/flock.delay' '{"durable":true,"arguments":{"x-dead-letter-exchange":"","x-dead-letter-routing-key":"flock","x-message-ttl":500}}' | Out-Null
+        }
+        Check 'publish and get' { Publish 'flock' 'works'; Get-Message 'flock' 'works' }
+        Check 'a delayed message arrives' { Publish 'flock.delay' 'later'; Start-Sleep -Seconds 2; Get-Message 'flock' 'later' }
+        Check 'stop' { Invoke-Native $ctl @('stop') | Out-Null; if (-not $p.WaitForExit(60000)) { throw 'did not exit' } }
+        # epmd only goes once the node's name is gone from it.
+        Check 'stop epmd' {
+            for ($i = 0; $i -lt 50; $i++) {
+                & "$erts\bin\epmd.exe" -kill 2>&1 | Out-Null
+                if (-not (Get-Process epmd -ErrorAction SilentlyContinue)) { return }
+                Start-Sleep -Milliseconds 200
+            }
+            throw 'epmd is still running'
+        }
+        # Whatever a failed check left behind would keep the runner's job open.
+        Get-Process erl, epmd, werl -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$D*" } | Stop-Process -Force -ErrorAction SilentlyContinue
+        Stop-Server $p
+    }
     'meilisearch' {
         $p = Start-Server "$D/meilisearch.exe" @('--db-path', "$data/data.ms", '--http-addr', '127.0.0.1:7709', '--env', 'development', '--no-analytics')
         Check 'health' { Wait-Http 'http://127.0.0.1:7709/health' | Out-Null; (Invoke-RestMethod 'http://127.0.0.1:7709/version').pkgVersion }
