@@ -14,6 +14,7 @@ var latestFuncs = map[string]func(lines []string) (map[string]string, error){
 	"mariadb":     latestMariaDB,
 	"valkey":      latestFromGitHubReleases("valkey-io/valkey"),
 	"redis":       latestFromGitHubReleases("redis/redis"),
+	"rabbitmq":    latestFromGitHubReleases("rabbitmq/rabbitmq-server"),
 	"mysql":       latestMySQL,
 	"mongodb":     latestMongoDB,
 	"meilisearch": latestFromGitHubReleases("meilisearch/meilisearch"),

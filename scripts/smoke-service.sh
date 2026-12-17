@@ -116,6 +116,45 @@ case "$PKG" in
     wait "$pid"
     ;;
 
+  rabbitmq)
+    # Everything a node writes goes where the environment says: its data, logs, the plugins that
+    # are on, and the cookie in HOME. epmd (Erlang's port mapper, which outlives the node) gets a
+    # port of its own, so it never meets another Erlang's on 4369.
+    mkdir -p "$tmp/home" "$tmp/logs"
+    printf 'listeners.tcp.default = 127.0.0.1:56729\nmanagement.tcp.ip = 127.0.0.1\nmanagement.tcp.port = 15679\n' >"$tmp/rabbitmq.conf"
+    export HOME="$tmp/home" RABBITMQ_NODENAME=flock-smoke@localhost RABBITMQ_DIST_PORT=25679 \
+      RABBITMQ_MNESIA_BASE="$data" RABBITMQ_LOG_BASE="$tmp/logs" RABBITMQ_CONFIG_FILE="$tmp/rabbitmq.conf" \
+      RABBITMQ_ENABLED_PLUGINS_FILE="$tmp/enabled_plugins" ERL_EPMD_ADDRESS=127.0.0.1 ERL_EPMD_PORT=43699
+    check "its own Erlang: $(env -i "$D/erlang/bin/erl" -noshell -eval 'io:format("OTP ~s", [erlang:system_info(otp_release)]), halt().' 2>&1)" \
+      bash -c '[[ "$(env -i HOME="$HOME" ERL_EPMD_ADDRESS=127.0.0.1 ERL_EPMD_PORT=43699 PATH=/usr/bin:/bin "$1/bin/rabbitmqctl" version 2>/dev/null)" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]' _ "$D"
+    check "enable the management plugin" "$D/bin/rabbitmq-plugins" enable --offline rabbitmq_management
+    "$D/bin/rabbitmq-server" >"$tmp/log" 2>&1 &
+    pid=$!
+    wait_port 56729 || fail "rabbitmq-server did not start: $(tail -5 "$tmp/log")"
+    check "await startup" "$D/bin/rabbitmqctl" await_startup --timeout 60
+    check "status: RabbitMQ $("$D/bin/rabbitmqctl" version 2>/dev/null)" "$D/bin/rabbitmqctl" status
+    # AMQP 0-9-1, which PHP's clients speak: the server answers the protocol header with
+    # Connection.Start, which begins with what it can do.
+    check "AMQP 0-9-1 handshake" bash -c 'exec 3<>/dev/tcp/127.0.0.1/56729 && printf "AMQP\0\0\11\1" >&3 && head -c 100 <&3 | grep -aq capabilities'
+    # Through the management API, as guest (which may only log in from this machine): a durable
+    # queue, and a delayed message the way Laravel's queue drivers do it (a queue whose messages
+    # expire into the real one).
+    api() { curl -fsS -u guest:guest -H 'Content-Type: application/json' "${@:2}" "http://127.0.0.1:15679/api/$1"; }
+    wait_http http://127.0.0.1:15679/ || fail "the management plugin does not listen: $(tail -5 "$tmp/log")"
+    check "declare a durable queue" api queues/%2F/flock -X PUT -d '{"durable":true}'
+    check "declare a quorum queue" api queues/%2F/flock.quorum -X PUT -d '{"durable":true,"arguments":{"x-queue-type":"quorum"}}'
+    check "declare a delay queue" api queues/%2F/flock.delay -X PUT \
+      -d '{"durable":true,"arguments":{"x-dead-letter-exchange":"","x-dead-letter-routing-key":"flock","x-message-ttl":500}}'
+    publish() { api exchanges/%2F/amq.default/publish -X POST -d "{\"properties\":{\"delivery_mode\":2},\"routing_key\":\"$1\",\"payload\":\"$2\",\"payload_encoding\":\"string\"}" | grep -q '"routed":true'; }
+    get() { api "queues/%2F/$1/get" -X POST -d '{"count":1,"ackmode":"ack_requeue_false","encoding":"auto"}' | grep -q "\"payload\":\"$2\""; }
+    check "publish and get" bash -c "$(declare -f api publish get); publish flock works && get flock works"
+    check "a delayed message arrives" bash -c "$(declare -f api publish get); publish flock.delay later && sleep 2 && get flock later"
+    check "stop" "$D/bin/rabbitmqctl" stop
+    wait "$pid"
+    # epmd only goes once the node's name is gone from it.
+    check "stop epmd" bash -c 'for _ in $(seq 1 50); do "$1" -kill >/dev/null 2>&1; "$1" -names >/dev/null 2>&1 || exit 0; sleep 0.2; done; exit 1' _ "$D/erlang/bin/epmd"
+    ;;
+
   meilisearch)
     "$D/meilisearch" --db-path "$data/data.ms" --http-addr 127.0.0.1:7709 --env development --no-analytics >"$tmp/log" 2>&1 &
     pid=$!

@@ -145,6 +145,7 @@ var lineSources = map[string]struct {
 	"mongodb":     {eol: "mongodb"},
 	"redis":       {eol: "redis"},
 	"valkey":      {eol: "valkey"},
+	"rabbitmq":    {eol: "rabbitmq"},
 	"node":        {eol: "nodejs", evenMajors: true},
 	"meilisearch": {eol: "meilisearch"},
 	"typesense":   {github: "typesense/typesense"},
@@ -164,7 +165,7 @@ var displayNames = map[string]string{
 	"redis": "Redis", "valkey": "Valkey", "node": "Node.js", "meilisearch": "Meilisearch",
 	"typesense": "Typesense", "rustfs": "RustFS", "cloudflared": "cloudflared", "pgvector": "pgvector",
 	"timescaledb": "TimescaleDB", "postgis": "PostGIS", "pgrouting": "pgRouting", "rust": "Rust", "go": "Go",
-	"laravel-cli": "the Laravel CLI",
+	"laravel-cli": "the Laravel CLI", "rabbitmq": "RabbitMQ",
 }
 
 // truncate cuts a version to the parts a line has: (1.54, 1) → 1, (8.10.2, 2) → 8.10.
@@ -341,7 +342,11 @@ func check(v *versions, phpBuildScript string, src sources, now time.Time) (find
 		}
 	}
 	if ossl := opensslPin(v); ossl != "" {
-		pins = append(pins, pin{"OpenSSL", ossl, "openssl/openssl", "openssl-", "`OPENSSL_VERSION` of postgres and mariadb (then raise their macOS and Linux `build`)", truncate(ossl, 2)})
+		pins = append(pins, pin{"OpenSSL", ossl, "openssl/openssl", "openssl-", "`OPENSSL_VERSION` of postgres, mariadb and rabbitmq (then raise their macOS and Linux `build`)", truncate(ossl, 2)})
+	}
+	// Erlang/OTP stays on its major: which ones a RabbitMQ line runs on is RabbitMQ's to say.
+	if otp := envPin(v, "OTP_VERSION"); otp != "" {
+		pins = append(pins, pin{"Erlang/OTP", otp, "erlang/otp", "OTP-", "`OTP_VERSION` of rabbitmq (then raise its `build`)", truncate(otp, 1)})
 	}
 	for _, ext := range []struct{ name, repo string }{{"xdebug", "xdebug/xdebug"}, {"opentelemetry", "open-telemetry/opentelemetry-php-instrumentation"}} {
 		if m := regexp.MustCompile(ext.name + `-([0-9.]+)\.tgz`).FindStringSubmatch(phpBuildScript); m != nil {
