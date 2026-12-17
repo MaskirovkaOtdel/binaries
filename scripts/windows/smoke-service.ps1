@@ -149,7 +149,11 @@ switch ($Package) {
         # %APPDATA%\RabbitMQ). epmd (Erlang's port mapper, which outlives the node) gets a port of
         # its own, so it never meets another Erlang's on 4369. No ERLANG_HOME: the package's
         # commands have to find the Erlang next to them.
-        $base = Join-Path $tmp 'base'
+        # From a folder with a space in its name, as a user's profile can have.
+        New-Item -ItemType Directory -Force "$tmp\with space" | Out-Null
+        Move-Item $D "$tmp\with space\pkg"
+        $D = "$tmp\with space\pkg"
+        $base = "$tmp\with space\base"
         New-Item -ItemType Directory -Force $base | Out-Null
         Set-Content "$base\rabbitmq.conf" "listeners.tcp.default = 127.0.0.1:56729`nmanagement.tcp.ip = 127.0.0.1`nmanagement.tcp.port = 15679"
         $env:ERLANG_HOME = $null
@@ -168,7 +172,7 @@ switch ($Package) {
         }
         Check 'version' { $v = ((Invoke-Native $ctl @('version')) -split "`n")[-1].Trim(); if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "printed $v" }; $v }
         Check 'enable the management plugin' { Invoke-Native "$D\bin\rabbitmq-plugins.bat" @('enable', '--offline', 'rabbitmq_management') | Out-Null }
-        $p = Start-Server $env:ComSpec @('/c', "$D\bin\rabbitmq-server.bat")
+        $p = Start-Server $env:ComSpec @('/c', "`"$D\bin\rabbitmq-server.bat`"")
         Check 'start' { Wait-Port 56729 $p "$tmp/out.log" }
         Check 'await startup' { Invoke-Native $ctl @('await_startup', '--timeout', '60') | Out-Null }
         Check 'status' { Invoke-Native $ctl @('status') | Out-Null }

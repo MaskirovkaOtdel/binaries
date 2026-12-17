@@ -70,6 +70,13 @@ done < <(find "$OUT/erlang" -type f \( -perm -u+x -o -name '*.so' \) -print0)
 echo "::group::RabbitMQ $V"
 bash "$ROOT/packages/rabbitmq/fetch.sh" "$V" "rabbitmq-server-generic-unix-$V.tar.xz" rabbitmq.tar.xz
 tar -C "$OUT" --strip-components 1 -xJf rabbitmq.tar.xz
+# rabbitmq-env leaves its own folder unquoted in two places, so no command starts from a folder
+# with a space in its name, as Flock's on macOS has (~/Library/Application Support). Quoted here;
+# LICENSES/rabbitmq/CHANGES.txt says so, for the MPL.
+perl -pi -e 's|^(\s*RABBITMQ_SCRIPTS_DIR=)`dirname \$SCRIPT_PATH`|$1`dirname "\$SCRIPT_PATH"`|;
+             s|^\. \$\{RABBITMQ_SCRIPTS_DIR\}/rabbitmq-defaults|. "\${RABBITMQ_SCRIPTS_DIR}/rabbitmq-defaults"|' "$OUT/sbin/rabbitmq-env"
+[[ "$(grep -c -e 'dirname "\$SCRIPT_PATH"`$' -e '^\. "\${RABBITMQ_SCRIPTS_DIR}/rabbitmq-defaults"$' "$OUT/sbin/rabbitmq-env")" == 2 ]] \
+  || { echo "::error::sbin/rabbitmq-env changed upstream: check how it quotes its own folder" >&2; exit 1; }
 # RabbitMQ's commands start `erl` from PATH, or from ERL_DIR when that is set.
 mkdir -p "$OUT/bin"
 for f in "$OUT"/sbin/rabbitmq*; do
@@ -88,6 +95,12 @@ echo "::endgroup::"
 mkdir -p "$OUT/LICENSES/rabbitmq" "$OUT/LICENSES/erlang-otp"
 mv "$OUT"/LICENSE "$OUT"/LICENSE-* "$OUT/LICENSES/rabbitmq/"
 rm -f "$OUT/INSTALL"
+cat >"$OUT/LICENSES/rabbitmq/CHANGES.txt" <<NOTE
+RabbitMQ $V as released (rabbitmq-server-generic-unix-$V.tar.xz), with one change by Flock:
+sbin/rabbitmq-env quotes its own folder in two places (RABBITMQ_SCRIPTS_DIR), so the commands run
+from a folder with a space in its name. The changed file is in this package; the build script is
+packages/rabbitmq/build-unix.sh in https://github.com/flock-php/binaries.
+NOTE
 cp otp/LICENSE.txt "$OUT/LICENSES/erlang-otp.txt"
 cp otp/LICENSES/* "$OUT/LICENSES/erlang-otp/"
 cp "$WORK/openssl/LICENSE.txt" "$OUT/LICENSES/openssl.txt"
@@ -96,6 +109,8 @@ cp "$WORK/openssl/LICENSE.txt" "$OUT/LICENSES/openssl.txt"
   '[{_, _, SSL}] = crypto:info_lib(), io:format("Erlang/OTP ~s, erts ~s, ~s~n", [erlang:system_info(otp_release), erlang:system_info(version), SSL]), halt().' \
   || { echo "::error::the packaged Erlang doesn't start" >&2; exit 1; }
 # Erlang's port mapper starts with the first command and stays: on a port of its own, and gone again.
-export ERL_EPMD_ADDRESS=127.0.0.1 ERL_EPMD_PORT=43698
+# Nor does it leave a cookie in the home folder of whoever builds.
+export ERL_EPMD_ADDRESS=127.0.0.1 ERL_EPMD_PORT=43698 HOME="$WORK/home"
+mkdir -p "$HOME"
 "$OUT/bin/rabbitmqctl" version
 "$OUT/erlang/bin/epmd" -kill >/dev/null 2>&1 || true
