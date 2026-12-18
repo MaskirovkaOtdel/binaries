@@ -96,13 +96,22 @@ node_release_info() {
 }
 
 # macos_cmake <dir>: a CMake of its own in <dir> (CMAKE_VERSION), printing its path. Homebrew's
-# would find Homebrew's libraries, which a user's Mac doesn't have.
+# would find Homebrew's libraries, which a user's Mac doesn't have. The tarball is checked
+# against a pinned SHA-256 before extraction: CMake runs the PostgreSQL extension builds, so
+# it is held to the same standard as static-php-cli (versions.json spc_sha256). A CMAKE_VERSION
+# with no pin below fails closed; add the new version's hash (from Kitware's published
+# cmake-<version>-SHA-256.txt) when bumping CMAKE_VERSION.
 macos_cmake() {
-  local dir="$1" v="${CMAKE_VERSION:?CMAKE_VERSION is required}"
+  local dir="$1" v="${CMAKE_VERSION:?CMAKE_VERSION is required}" sum=""
+  case "$v" in
+    4.4.5) sum="679e77a96b9ef9484cc6c1445255fc4f84206b48a65420efbedf16bdab55fbff" ;;
+    *) echo "::error::no pinned SHA-256 for CMake $v (scripts/lib.sh macos_cmake)" >&2; return 1 ;;
+  esac
   if [[ ! -x "$dir/CMake.app/Contents/bin/cmake" ]]; then
     mkdir -p "$dir"
-    curl -fsSL --retry 3 "https://github.com/Kitware/CMake/releases/download/v$v/cmake-$v-macos-universal.tar.gz" \
-      | tar -xz -C "$dir" --strip-components 1
+    fetch "https://github.com/Kitware/CMake/releases/download/v$v/cmake-$v-macos-universal.tar.gz" "$dir/cmake.tar.gz"
+    check_sha256 "$dir/cmake.tar.gz" "$sum"
+    tar -xzf "$dir/cmake.tar.gz" -C "$dir" --strip-components 1 && rm "$dir/cmake.tar.gz"
   fi
   echo "$dir/CMake.app/Contents/bin/cmake"
 }
