@@ -5,6 +5,7 @@
 # Usage: packages/php/macos/build.sh <major.minor[.patch]> <out-dir>
 #   major.minor builds the newest patch release; major.minor.patch exactly that release.
 #   SPC_VERSION     static-php-cli release to use (required)
+#   SPC_SHA256      SHA-256 of that release's spc-macos tarball (required, versions.json)
 #   STATIC_EXTS     comma-separated extensions compiled in (required)
 #   SHARED_EXTS     comma-separated extensions built as .so (optional)
 #   TARGET          php (default: bin/php, bin/php-fpm) or frankenphp (bin/frankenphp, PHP >= 8.2)
@@ -16,11 +17,13 @@
 # Produces <out-dir>/bin/…, <out-dir>/ext/*.so and <out-dir>/LICENSES/.
 # A shared extension that fails to build is reported, not fatal: PHP is still usable without it.
 set -euo pipefail
+. "$(dirname "$0")/../../../scripts/lib.sh"
 
 PHP_VERSION="${1:?usage: build.sh <major.minor[.patch]> <out-dir>}"
 PHP_MINOR="$(cut -d. -f1-2 <<<"$PHP_VERSION")"
 OUT="$(mkdir -p "${2:?usage: build.sh <major.minor[.patch]> <out-dir>}" && cd "$2" && pwd)"
 : "${SPC_VERSION:?SPC_VERSION is required}"
+: "${SPC_SHA256:?SPC_SHA256 is required}"
 : "${STATIC_EXTS:?STATIC_EXTS is required}"
 SHARED_EXTS="${SHARED_EXTS:-}"
 TARGET="${TARGET:-php}"
@@ -53,7 +56,11 @@ DOWNLOAD_ARGS="$DOWNLOAD_ARGS --custom-url=opentelemetry:https://pecl.php.net/ge
 
 echo "::group::static-php-cli $SPC_VERSION"
 if [[ ! -x ./spc ]]; then
-  curl -fsSL "https://github.com/crazywhalecc/static-php-cli/releases/download/$SPC_VERSION/spc-macos-aarch64.tar.gz" | tar xz
+  # spc builds everything below and runs with the build's privileges: never pipe it into tar
+  # unverified. The hash is pinned in versions.json (spc_sha256) next to SPC_VERSION.
+  fetch "https://github.com/crazywhalecc/static-php-cli/releases/download/$SPC_VERSION/spc-macos-aarch64.tar.gz" spc.tar.gz
+  check_sha256 spc.tar.gz "$SPC_SHA256"
+  tar xzf spc.tar.gz && rm spc.tar.gz
   chmod +x spc
 fi
 ./spc --version
