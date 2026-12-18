@@ -18,6 +18,7 @@ type versions struct {
 			Minors           []string `json:"minors"`
 			Build            int      `json:"build"`
 			SPC              string   `json:"spc"`
+			SPCSha256        map[string]string `json:"spc_sha256"`
 			MinOS            string   `json:"min_os"`
 			StaticExtensions string   `json:"static_extensions"`
 			SharedExtensions string   `json:"shared_extensions"`
@@ -27,6 +28,7 @@ type versions struct {
 			Minors           []string `json:"minors"`
 			Build            int      `json:"build"`
 			SPC              string   `json:"spc"`
+			SPCSha256        map[string]string `json:"spc_sha256"`
 			StaticExtensions string   `json:"static_extensions"`
 			SharedExtensions string   `json:"shared_extensions"`
 		} `json:"linux"`
