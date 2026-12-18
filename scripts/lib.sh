@@ -27,6 +27,24 @@ check_md5() {
   echo "✓ $(basename "$1") MD5 $got"
 }
 
+# check_source_commit <package> <version> <clone dir>: fail unless the clone sits on the commit
+# pinned for that exact version in versions.json (packages.<package>.source_commits). A git tag
+# alone proves only that the clone matches the tag ref, not that the ref still names the commit
+# it named when the release was pinned - a moved or re-created tag would silently change what
+# gets built. A version with no pin fails closed: add the commit its tag resolves to when the
+# version is first built, the same deliberate step as raising a build number. The success line
+# goes to stderr: pgvector/timescaledb source.sh print the commit itself on stdout, which their
+# build.sh capture.
+check_source_commit() {
+  local root want got
+  root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  want="$(jq -r --arg p "$1" --arg v "$2" '.packages[$p].source_commits[$v] // ""' "$root/versions.json")"
+  got="$(git -C "$3" rev-parse HEAD)"
+  [[ -n "$want" ]] || { echo "::error::$1 $2: no pinned source commit in versions.json (packages.$1.source_commits)" >&2; return 1; }
+  [[ "$got" == "$want" ]] || { echo "::error::$1 $2: tag resolves to commit $got, expected the pinned $want" >&2; return 1; }
+  echo "✓ $1 $2 source commit $got" >&2
+}
+
 # github_digest <owner/repo> <tag> <asset name>: the SHA-256 GitHub recorded for a release asset.
 github_digest() {
   local auth=()
