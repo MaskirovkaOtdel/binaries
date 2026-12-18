@@ -53,6 +53,7 @@
     },
     "pgvector": {
       "lines": ["0.8"],
+      "source_commits": { "0.8.7": "f37c13f68b57d2c3472b2214fbcff699d6d34876" },
       "postgres": ["14", "15", "16", "17", "18"],
       "platforms": {
         "macos-arm64": { "how": "build", "build": 1 },
@@ -64,6 +65,7 @@
     },
     "timescaledb": {
       "lines": ["2"],
+      "source_commits": { "2.32.3": "f2bbceb0e54830c7927f1f904e95bb5c15200538" },
       "postgres": ["16", "17", "18"],
       "platforms": {
         "macos-arm64": { "how": "build", "build": 1 },
@@ -75,6 +77,7 @@
     },
     "postgis": {
       "lines": ["3.6"],
+      "source_commits": { "3.6.2": "08d9b9f749fa3531591055db2a736bfb6df47006", "3.6.4": "94d984bd083635c1d253db0f87cf80b32548e406" },
       "postgres": ["14", "15", "16", "17", "18"],
       "platforms": {
         "macos-arm64": { "how": "build", "build": 1 },
