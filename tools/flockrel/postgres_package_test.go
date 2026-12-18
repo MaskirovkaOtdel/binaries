@@ -189,3 +189,55 @@ func TestExtractPostgresArchives(t *testing.T) {
 		})
 	}
 }
+
+func TestExtractZipLimits(t *testing.T) {
+	writeZip := func(t *testing.T, files map[string]string) string {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "package.zip")
+		f, err := os.Create(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		z := zip.NewWriter(f)
+		for name, body := range files {
+			w, err := z.Create(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := w.Write([]byte(body)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := z.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+
+	t.Run("entry limit", func(t *testing.T) {
+		path := writeZip(t, map[string]string{"a": "1", "b": "2", "c": "3"})
+		if err := extractZipLimited(path, t.TempDir(), 2, 1<<20); err == nil {
+			t.Fatal("expected an error over the entry limit")
+		}
+	})
+	t.Run("byte limit counts across files", func(t *testing.T) {
+		path := writeZip(t, map[string]string{"a": strings.Repeat("x", 30), "b": strings.Repeat("y", 30)})
+		if err := extractZipLimited(path, t.TempDir(), 10, 50); err == nil {
+			t.Fatal("expected an error over the byte limit")
+		}
+	})
+	t.Run("exactly at the limit passes", func(t *testing.T) {
+		path := writeZip(t, map[string]string{"a": strings.Repeat("x", 25), "b": strings.Repeat("y", 25)})
+		dir := t.TempDir()
+		if err := extractZipLimited(path, dir, 2, 50); err != nil {
+			t.Fatal(err)
+		}
+		got, err := os.ReadFile(filepath.Join(dir, "b"))
+		if err != nil || string(got) != strings.Repeat("y", 25) {
+			t.Fatalf("content: %q %v", got, err)
+		}
+	})
+}
