@@ -175,6 +175,10 @@
     },
     "typesense": {
       "lines": ["29", "30"],
+      "mirror_sha256": {
+        "29.1": { "darwin-arm64": "047ea1dbb154f6bac6a913e0376da47ce7f76b5c90e089cd558fa6b345979299", "linux-amd64": "26ae48efca4d34929816d93eac16ceb7f26a03423e30c2d5ef916ca6abc5f115", "linux-arm64": "0391e6aca678590eb0879b8b05c9ecd9bb18c8a205f1e01d662eafdbd5d48175" },
+        "30.2": { "darwin-arm64": "7d8d6d0c33930ad20ea23dd184250547b16615944be891b2078e8a075152fa7e", "linux-amd64": "cd791605e7c6cc7be457794f534cd4b9f9d361781adb10e40020efc22840ebc3", "linux-arm64": "a9b9d6e2927c863900306290e8532c17f66bdff34ef2ad043b24ed4ccec8a6bc" }
+      },
       "platforms": {
         "macos-arm64": { "how": "mirror", "build": 1 },
         "linux-x64": { "how": "mirror", "build": 1 },
