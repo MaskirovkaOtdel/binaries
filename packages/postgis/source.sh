@@ -18,9 +18,12 @@ if md5="$(fetch_text "https://download.osgeo.org/postgis/source/$f.md5" 2>/dev/n
   check_md5 "$f" "$(cut -d' ' -f1 <<<"$md5")"
 else
   # Some releases have no .md5 (3.6.2): their source is the release tag instead, cloned (git
-  # checks every object by its hash). It has no generated configure: only what OSGeo builds for
-  # Windows uses such a release, which publishes this source and doesn't build from it.
+  # checks every object by its hash) and compared against the commit pinned for the version in
+  # versions.json, so a moved tag fails instead of silently changing the published source. It
+  # has no generated configure: only what OSGeo builds for Windows uses such a release, which
+  # publishes this source and doesn't build from it.
   git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$V" https://github.com/postgis/postgis.git "postgis-$V"
+  check_source_commit postgis "$V" "postgis-$V"
   echo "postgis $V: no checksum on download.osgeo.org, the git tag instead: commit $(git -C "postgis-$V" rev-parse HEAD)"
   tar --exclude .git -czf "postgis-$V-git.tar.gz" "postgis-$V" && rm -rf "postgis-$V"
 fi
