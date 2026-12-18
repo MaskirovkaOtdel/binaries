@@ -126,7 +126,7 @@ jobs:
         if: runner.os == 'Windows' && inputs.package == 'postgres'
         run: |
           choco install winflexbison3 --no-progress
-          pip install meson ninja
+          pip install "meson==1.12.1" "ninja==1.13.2"
       # Its own bash step: run from PowerShell inside build.ps1, Git's bash never returned.
       - name: Source
         if: runner.os == 'Windows' && inputs.package == 'postgres'
