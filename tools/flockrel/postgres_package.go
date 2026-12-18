@@ -113,12 +113,28 @@ func extractPostgres(path, dir, ext string) error {
 	return nil
 }
 
+// Ceilings for extractZip, the same values the main Flock repo's archive package enforces
+// on the consumer side of these packages: an archive whose entry count or uncompressed
+// total passes them is refused instead of filling the runner's disk.
+const (
+	maxZipEntries = 100_000
+	maxZipBytes   = 4 << 30
+)
+
 func extractZip(path, dir string) error {
+	return extractZipLimited(path, dir, maxZipEntries, maxZipBytes)
+}
+
+func extractZipLimited(path, dir string, maxEntries int, maxBytes int64) error {
 	r, err := zip.OpenReader(path)
 	if err != nil {
 		return err
 	}
 	defer r.Close()
+	if len(r.File) > maxEntries {
+		return fmt.Errorf("%d entries, over the %d-entry limit", len(r.File), maxEntries)
+	}
+	var total int64
 	for _, f := range r.File {
 		if !filepath.IsLocal(f.Name) {
 			return fmt.Errorf("unsafe path %q", f.Name)
@@ -136,28 +152,40 @@ func extractZip(path, dir string) error {
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			return err
 		}
-		if err := extractZipFile(f, target); err != nil {
+		n, err := extractZipFile(f, target, maxBytes-total)
+		total += n
+		if err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func extractZipFile(f *zip.File, target string) error {
+// extractZipFile copies one entry, reading at most remaining+1 bytes so an entry that
+// pushes the archive's uncompressed total past the limit is refused, while an entry
+// landing exactly on the limit still passes.
+func extractZipFile(f *zip.File, target string, remaining int64) (int64, error) {
 	src, err := f.Open()
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer src.Close()
 	dst, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, f.Mode().Perm()|0o600)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	if _, err := io.Copy(dst, src); err != nil {
+	n, err := io.Copy(dst, io.LimitReader(src, remaining+1))
+	if err != nil {
 		dst.Close()
-		return err
+		return n, err
 	}
-	return dst.Close()
+	if err := dst.Close(); err != nil {
+		return n, err
+	}
+	if n > remaining {
+		return n, fmt.Errorf("entry %q pushes the archive past the uncompressed size limit", f.Name)
+	}
+	return n, nil
 }
 
 func (s packageSelector) selectAsset(ctx context.Context, pkg, major, platform, version string, buildNumber int) (*github.ReleaseAsset, string, error) {
