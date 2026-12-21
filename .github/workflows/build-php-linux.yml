@@ -135,6 +135,7 @@ jobs:
     needs: build
     if: needs.build.outputs.ok == 'true'
     runs-on: ${{ inputs.platform == 'linux-arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 20
     continue-on-error: ${{ inputs.optional == true }}
     outputs:
       ok: ${{ steps.done.outputs.ok }}
